@@ -23,9 +23,12 @@ const extractYTId = (url) => {
   return m ? m[1] : null;
 };
 
+const DEFAULT_YT_URL = "https://www.youtube.com/watch?v=WPni755-Krg";
+
 export default function App() {
-  const [ytUrl, setYtUrl] = useState("");
+  const [ytUrl, setYtUrl] = useState(DEFAULT_YT_URL);
   const [videoId, setVideoId] = useState(null);
+  const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [vol, setVol] = useState(70);
   const [interval_, setInterval_] = useState(15);
@@ -172,32 +175,32 @@ export default function App() {
   /* ── Timers ────────────────────────────────────────── */
   useEffect(() => {
     window.clearInterval(timers.current.elapsed);
-    if (playing) {
-      startT.current = Date.now();
+    if (playing && !paused) {
+      startT.current = Date.now() - (elapsed * 1000); // Resume from current elapsed
       timers.current.elapsed = window.setInterval(
         () => setElapsed(Math.floor((Date.now() - startT.current) / 1000)), 1000
       );
     }
     return () => window.clearInterval(timers.current.elapsed);
-  }, [playing]);
+  }, [playing, paused]);
 
   useEffect(() => {
     window.clearInterval(timers.current.drop);
-    if (playing) timers.current.drop = window.setInterval(dropVolume, interval_ * 60000);
+    if (playing && !paused) timers.current.drop = window.setInterval(dropVolume, interval_ * 60000);
     return () => window.clearInterval(timers.current.drop);
-  }, [playing, interval_, dropVolume]);
+  }, [playing, paused, interval_, dropVolume]);
 
   useEffect(() => {
     window.clearInterval(timers.current.study);
-    if (playing) timers.current.study = window.setInterval(() => setTotalStudy((p) => p + 1), 1000);
+    if (playing && !paused) timers.current.study = window.setInterval(() => setTotalStudy((p) => p + 1), 1000);
     return () => window.clearInterval(timers.current.study);
-  }, [playing]);
+  }, [playing, paused]);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || paused) return;
     const iv = window.setInterval(() => setBreath((p) => (p + 1) % 360), 50);
     return () => window.clearInterval(iv);
-  }, [playing]);
+  }, [playing, paused]);
 
   /* ── Actions ───────────────────────────────────────── */
   const loadVideo = () => {
@@ -212,6 +215,19 @@ export default function App() {
   const setCustom = () => {
     const v = parseInt(customInt);
     if (v > 0 && v <= 180) { setInterval_(v); setCustomInt(""); }
+  };
+
+  const togglePause = () => {
+    if (!ytPlayer.current) return;
+    if (paused) {
+      // Resume
+      try { ytPlayer.current.playVideo(); } catch (e) {}
+      setPaused(false);
+    } else {
+      // Pause
+      try { ytPlayer.current.pauseVideo(); } catch (e) {}
+      setPaused(true);
+    }
   };
 
   /* ── Derived ───────────────────────────────────────── */
@@ -343,14 +359,14 @@ export default function App() {
         }}>
           {[
             { l: "Session", v: fmt(elapsed) },
-            { l: "Next Drop", v: nextDrop },
+            { l: "Next Drop", v: paused ? "Paused" : nextDrop },
             { l: "Drops", v: drops },
             { l: "Total Study", v: fmt(totalStudy) },
           ].map((i) => (
             <div key={i.l} style={{ textAlign: "center" }}>
               <div style={{
                 fontSize: "1.25rem", fontWeight: 300,
-                color: i.w ? P.danger : P.text,
+                color: i.w ? P.danger : (paused && i.l === "Next Drop" ? P.textMuted : P.text),
                 fontVariantNumeric: "tabular-nums", transition: "color 0.5s",
               }}>
                 {i.v}
@@ -364,6 +380,24 @@ export default function App() {
             </div>
           ))}
         </div>
+      )}
+
+      {/* ── Pause/Resume Button ──────────────────────── */}
+      {playing && (
+        <button
+          onClick={togglePause}
+          style={{
+            padding: "12px 32px", borderRadius: "25px", marginBottom: "18px",
+            background: paused ? P.accentSoft : P.surface,
+            border: `1px solid ${paused ? P.accent : P.border}`,
+            color: paused ? P.accent : P.textDim,
+            fontSize: "0.82rem", cursor: "pointer", fontFamily: "inherit",
+            fontWeight: 500, transition: "all 0.3s", zIndex: 1,
+            letterSpacing: "0.08em",
+          }}
+        >
+          {paused ? "▶  Resume" : "⏸  Pause"}
+        </button>
       )}
 
       {/* ── Volume Slider ────────────────────────────── */}
